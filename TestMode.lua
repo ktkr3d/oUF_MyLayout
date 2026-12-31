@@ -54,7 +54,11 @@ function ns.ApplyTestModeData(obj)
 
     -- Set mock Health text (HpVal, only if shown and font is set)
     if obj.HpVal and obj.HpVal:IsShown() and obj.HpVal:GetFont() then
+        obj.HpVal:SetAlpha(1)
         obj.HpVal:SetText("75.0%")
+    end
+    if obj.StatusVal then
+        obj.StatusVal:SetAlpha(0)
     end
 
     -- Castbar preview

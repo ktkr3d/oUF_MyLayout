@@ -73,28 +73,126 @@ end
 
 
 -- ------------------------------------------------------------------------
+-- Unit Config Helper
+-- ------------------------------------------------------------------------
+local hideFullCurve
+if C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step then
+    hideFullCurve = C_CurveUtil.CreateCurve()
+    hideFullCurve:SetType(Enum.LuaCurveType.Step)
+    hideFullCurve:AddPoint(0.0, 1)
+    hideFullCurve:AddPoint(1.0, 0)
+end
+
+local function GetUnitKey(frame)
+    local unit = frame.unit
+    local name = frame:GetName()
+    if unit == "pet" then return "Pet"
+    elseif name and name:match("oUF_MyLayoutMainTankTarget") then return "MainTankTarget"
+    elseif name and name:match("oUF_MyLayoutMainTank") then return "MainTank"
+    elseif name and name:match("oUF_MyLayoutRaid") then return "Raid"
+    elseif name and name:match("oUF_MyLayoutPartyTarget") then return "PartyTarget"
+    elseif name and name:match("oUF_MyLayoutParty") then return "Party"
+    elseif name and name:match("oUF_MyLayoutBoss") then return "Boss"
+    elseif unit == "player" then return "Player"
+    elseif unit == "target" then return "Target"
+    elseif unit == "targettarget" then return "TargetTarget"
+    elseif unit == "focus" then return "Focus"
+    end
+    return "Default"
+end
+
+local function SetFontStringTag(frame, fs, tag)
+    if fs.__currentTag ~= tag then
+        if tag == "" then
+            if frame.Untag then frame:Untag(fs) end
+            fs:SetText("")
+        else
+            frame:Tag(fs, tag)
+            fs:UpdateTag()
+        end
+        fs.__currentTag = tag
+    end
+end
+
+local function IsAuraSupported(unit)
+    return unit and not (unit:match("target") and unit ~= "target") and not (unit:match("pet") and unit ~= "pet")
+end
+
+local function UpdateModernAuras(self, field, filterPrefix, aConfig, width, defaultY)
+    local size = aConfig.Size or 20
+    local x = aConfig.X or 0
+    local y = aConfig.Y or defaultY
+    local playerOnly = aConfig.PlayerOnly
+    local auras = self[field]
+
+    if not auras or auras._size ~= size or auras._x ~= x or auras._y ~= y or auras.onlyShowPlayer ~= playerOnly then
+        if auras then
+            auras:Hide()
+            self[field] = nil
+        end
+
+        auras = self:CreateAuras()
+        auras._size = size
+        auras._x = x
+        auras._y = y
+        auras.onlyShowPlayer = playerOnly
+        auras:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
+        auras:SetFlowLayoutGrowthDirection(1, 1)
+        auras:SetFlowLayoutPadding(0, 0, 0, 0)
+
+        local filterStr = playerOnly and (filterPrefix .. "|PLAYER") or filterPrefix
+        auras:AddGroup(filterStr, {
+            maxFrameCount = 20,
+            size = size,
+            layout = { elementSpacing = 4, lineSpacing = 4 },
+        })
+        self[field] = auras
+    end
+
+    auras:Show()
+    auras:SetWidth(width)
+    auras:SetHeight(60)
+    auras:ClearAllPoints()
+    auras:SetPoint("BOTTOMLEFT", self, "TOPLEFT", x, y)
+    if auras.ForceUpdate then
+        auras:ForceUpdate()
+    end
+end
+
+local function UpdateLegacyAuras(self, element, elementName, aConfig, width, defaultY)
+    if aConfig.Enable and IsAuraSupported(self.unit) then
+        local size = aConfig.Size or 20
+        element:Show()
+        element.size = size
+        element.spacing = 4
+        element:SetWidth(width)
+        element:SetHeight(size * 2)
+        element:ClearAllPoints()
+        element:SetPoint("BOTTOMLEFT", self, "TOPLEFT", aConfig.X or 0, aConfig.Y or defaultY)
+        element.onlyShowPlayer = aConfig.PlayerOnly
+        if not self:IsElementEnabled(elementName) then
+            self:EnableElement(elementName)
+        end
+        if element.ForceUpdate then
+            element:ForceUpdate()
+        end
+    else
+        element:Hide()
+        if self:IsElementEnabled(elementName) then
+            self:DisableElement(elementName)
+        end
+    end
+end
+
+-- ------------------------------------------------------------------------
 -- Frame Update Function (Live Update)
 -- ------------------------------------------------------------------------
 function ns.UpdateUnitFrame(self, isInit)
     local unit = self.unit
     local C = ns.Config
     local name = self:GetName()
-
-    local uConfig = C.Units.Default
-    if unit == "pet" then uConfig = C.Units.Pet
-    elseif name and name:match("oUF_MyLayoutMainTankTarget") then uConfig = C.Units.MainTankTarget
-    elseif name and name:match("oUF_MyLayoutMainTank") then uConfig = C.Units.MainTank
-    elseif name and name:match("oUF_MyLayoutRaid") then uConfig = C.Units.Raid
-    elseif name and name:match("oUF_MyLayoutPartyTarget") then uConfig = C.Units.PartyTarget
-    elseif name and name:match("oUF_MyLayoutParty") then uConfig = C.Units.Party
-    elseif name and name:match("oUF_MyLayoutBoss") then uConfig = C.Units.Boss
-    elseif unit == "player" then uConfig = C.Units.Player
-    elseif unit == "target" then uConfig = C.Units.Target
-    elseif unit == "targettarget" then uConfig = C.Units.TargetTarget
-    elseif unit == "focus" then uConfig = C.Units.Focus
-    end
-
-    local fontMain = GetMedia("font", C.Media.Font)
+    local unitKey = GetUnitKey(self)
+    local uConfig = C.Units[unitKey] or C.Units.Default
 
     if not InCombatLockdown() then
         local frameWidth = uConfig.Width
@@ -160,10 +258,30 @@ function ns.UpdateUnitFrame(self, isInit)
         local hFont = GetMedia("font", hConfig.Font or C.Media.Font)
         local hSize = hConfig.Size or 24
         local hOutline = hConfig.Outline or "OUTLINE"
+        local point, x, y = hConfig.Point or "RIGHT", hConfig.X or 0, hConfig.Y or 0
+        local isTestPreview = self.isTestPreview or (name and (name:match("BossTest") or name:match("MainTankTargetTest") or name:match("MainTankTest")))
+
         self.HpVal:SetFont(hFont, hSize, hOutline)
         self.HpVal:ClearAllPoints()
-        local point, x, y = hConfig.Point or "RIGHT", hConfig.X or 0, hConfig.Y or 0
         self.HpVal:SetPoint(point, self.Health, point, x, y)
+
+        if not isTestPreview then
+            SetFontStringTag(self, self.HpVal, uConfig.HealthTag or "[perhp]%")
+        end
+
+        if self.StatusVal then
+            self.StatusVal:SetFont(hFont, hSize, hOutline)
+            self.StatusVal:ClearAllPoints()
+            self.StatusVal:SetPoint(point, self.Health, point, x, y)
+            if not isTestPreview and uConfig.ShowStatusText then
+                SetFontStringTag(self, self.StatusVal, "[dead][offline][my:afk]")
+                self.StatusVal:SetAlpha(1)
+                self.StatusVal:Show()
+            else
+                SetFontStringTag(self, self.StatusVal, "")
+                self.StatusVal:Hide()
+            end
+        end
     end
 
     if self.CastbarRaw then
@@ -274,171 +392,30 @@ function ns.UpdateUnitFrame(self, isInit)
     if self.CreateAuras then
         local aConfig = uConfig.Buffs or {}
         local dConfig = uConfig.Debuffs or {}
-        local isAuraSupported = unit and not (unit:match("target") and unit ~= "target") and not (unit:match("pet") and unit ~= "pet")
+        local auraSupported = IsAuraSupported(unit)
 
-        if aConfig.Enable and isAuraSupported then
-            local buffSize = aConfig.Size or 20
-            local buffX = aConfig.X or 0
-            local buffY = aConfig.Y or 10
-            local playerOnly = aConfig.PlayerOnly
-
-            if not self.BuffAuras or self.BuffAuras._size ~= buffSize or self.BuffAuras._x ~= buffX or self.BuffAuras._y ~= buffY or self.BuffAuras.onlyShowPlayer ~= playerOnly then
-                if self.BuffAuras then
-                    self.BuffAuras:Hide()
-                    self.BuffAuras = nil
-                end
-
-                self.BuffAuras = self:CreateAuras()
-                self.BuffAuras._size = buffSize
-                self.BuffAuras._x = buffX
-                self.BuffAuras._y = buffY
-                self.BuffAuras.onlyShowPlayer = playerOnly
-                self.BuffAuras:SetPoint("BOTTOMLEFT", self, "TOPLEFT", buffX, buffY)
-                self.BuffAuras:SetSize(uConfig.Width, 60)
-                self.BuffAuras:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
-                self.BuffAuras:SetFlowLayoutGrowthDirection(1, 1)
-                self.BuffAuras:SetFlowLayoutPadding(0, 0, 0, 0)
-                
-                local filterStr = playerOnly and "HELPFUL|PLAYER" or "HELPFUL"
-                self.BuffAuras:AddGroup(filterStr, {
-                    maxFrameCount = 20,
-                    size = buffSize,
-                    layout = { elementSpacing = 4, lineSpacing = 4 },
-                })
-            end
-
-            self.BuffAuras:Show()
-            self.BuffAuras:SetWidth(uConfig.Width)
-            self.BuffAuras:SetHeight(60)
-            self.BuffAuras:ClearAllPoints()
-            self.BuffAuras:SetPoint("BOTTOMLEFT", self, "TOPLEFT", buffX, buffY)
-            if self.BuffAuras.ForceUpdate then
-                self.BuffAuras:ForceUpdate()
-            end
+        if aConfig.Enable and auraSupported then
+            UpdateModernAuras(self, "BuffAuras", "HELPFUL", aConfig, uConfig.Width, 10)
         elseif self.BuffAuras then
             self.BuffAuras:Hide()
         end
 
-        if dConfig.Enable and isAuraSupported then
-            local debuffSize = dConfig.Size or 20
-            local debuffX = dConfig.X or 0
-            local debuffY = dConfig.Y or 35
-            local playerOnly = dConfig.PlayerOnly
-
-            -- If size or position changed, need to recreate
-            if not self.DebuffAuras or self.DebuffAuras._size ~= debuffSize or self.DebuffAuras._x ~= debuffX 
-                or self.DebuffAuras._y ~= debuffY or self.DebuffAuras.onlyShowPlayer ~= playerOnly then
-                if self.DebuffAuras then
-                    self.DebuffAuras:Hide()
-                    self.DebuffAuras = nil
-                end
-
-                self.DebuffAuras = self:CreateAuras()
-                self.DebuffAuras._size = debuffSize
-                self.DebuffAuras._x = debuffX
-                self.DebuffAuras._y = debuffY
-                self.DebuffAuras.onlyShowPlayer = playerOnly
-                self.DebuffAuras:SetPoint("BOTTOMLEFT", self, "TOPLEFT", debuffX, debuffY)
-                self.DebuffAuras:SetSize(uConfig.Width, 60)
-                self.DebuffAuras:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
-                self.DebuffAuras:SetFlowLayoutGrowthDirection(1, 1)
-                self.DebuffAuras:SetFlowLayoutPadding(0, 0, 0, 0)
-                
-                -- Create group options
-                local groupOptions = {
-                    maxFrameCount = 20,
-                    size = debuffSize,
-                    layout = { elementSpacing = 4, lineSpacing = 4 },
-                }
-                
-                local filterStr = playerOnly and "HARMFUL|PLAYER" or "HARMFUL"
-                self.DebuffAuras:AddGroup(filterStr, groupOptions)
-            end
-
-            self.DebuffAuras:Show()
-            self.DebuffAuras:SetWidth(uConfig.Width)
-            self.DebuffAuras:SetHeight(60)
-            self.DebuffAuras:ClearAllPoints()
-            self.DebuffAuras:SetPoint("BOTTOMLEFT", self, "TOPLEFT", debuffX, debuffY)
-            
-            -- Store PlayerOnly flag and apply filtering
-            self.DebuffAuras.onlyShowPlayer = playerOnly
-            
-            if self.DebuffAuras.ForceUpdate then
-                self.DebuffAuras:ForceUpdate()
-            end
+        if dConfig.Enable and auraSupported then
+            UpdateModernAuras(self, "DebuffAuras", "HARMFUL", dConfig, uConfig.Width, 35)
         elseif self.DebuffAuras then
             self.DebuffAuras:Hide()
         end
-    elseif self.Buffs then
-        local bConfig = uConfig.Buffs or {}
-        local isAuraSupported = unit and not (unit:match("target") and unit ~= "target") and not (unit:match("pet") and unit ~= "pet")
-
-        if bConfig.Enable and isAuraSupported then
-            self.Buffs:Show()
-            self.Buffs.size = bConfig.Size or 20
-            self.Buffs.spacing = 4
-            self.Buffs:SetWidth(uConfig.Width)
-            self.Buffs:SetHeight((bConfig.Size or 20) * 2)
-            self.Buffs:ClearAllPoints()
-            self.Buffs:SetPoint("BOTTOMLEFT", self, "TOPLEFT", bConfig.X or 0, bConfig.Y or 5)
-            self.Buffs.onlyShowPlayer = bConfig.PlayerOnly
-            if not self:IsElementEnabled("Buffs") then
-                self:EnableElement("Buffs")
-            end
-            if self.Buffs.ForceUpdate then
-                self.Buffs:ForceUpdate()
-            end
-        else
-            self.Buffs:Hide()
-            if self:IsElementEnabled("Buffs") then
-                self:DisableElement("Buffs")
-            end
+    else
+        if self.Buffs then
+            UpdateLegacyAuras(self, self.Buffs, "Buffs", uConfig.Buffs or {}, uConfig.Width, 5)
         end
-    end
-
-    if not self.CreateAuras and self.Debuffs then
-        local dConfig = uConfig.Debuffs or {}
-        local isAuraSupported = unit and not (unit:match("target") and unit ~= "target") and not (unit:match("pet") and unit ~= "pet")
-
-        if dConfig.Enable and isAuraSupported then
-            self.Debuffs:Show()
-            self.Debuffs.size = dConfig.Size or 20
-            self.Debuffs.spacing = 4
-            self.Debuffs:SetWidth(uConfig.Width)
-            self.Debuffs:SetHeight((dConfig.Size or 20) * 2)
-            self.Debuffs:ClearAllPoints()
-            self.Debuffs:SetPoint("BOTTOMLEFT", self, "TOPLEFT", dConfig.X or 0, dConfig.Y or 35)
-            self.Debuffs.onlyShowPlayer = dConfig.PlayerOnly
-            if not self:IsElementEnabled("Debuffs") then
-                self:EnableElement("Debuffs")
-            end
-            if self.Debuffs.ForceUpdate then
-                self.Debuffs:ForceUpdate()
-            end
-        else
-            self.Debuffs:Hide()
-            if self:IsElementEnabled("Debuffs") then
-                self:DisableElement("Debuffs")
-            end
+        if self.Debuffs then
+            UpdateLegacyAuras(self, self.Debuffs, "Debuffs", uConfig.Debuffs or {}, uConfig.Width, 35)
         end
     end
 
     -- Update Icons
     local iConfig = uConfig.Icons or {}
-    local unitKey
-    local name = self:GetName()
-    if self.unit == "pet" then unitKey = "Pet"
-    elseif name and name:match("oUF_MyLayoutMainTankTarget") then unitKey = "MainTankTarget"
-    elseif name and name:match("oUF_MyLayoutMainTank") then unitKey = "MainTank"
-    elseif name and name:match("oUF_MyLayoutRaid") then unitKey = "Raid"
-    elseif name and name:match("oUF_MyLayoutPartyTarget") then unitKey = "PartyTarget"
-    elseif name and name:match("oUF_MyLayoutParty") then unitKey = "Party"
-    elseif name and name:match("oUF_MyLayoutBoss") then unitKey = "Boss"
-    elseif self.unit == "player" then unitKey = "Player"
-    elseif self.unit == "targettarget" then unitKey = "TargetTarget"
-    elseif self.unit == "target" then unitKey = "Target"
-    else unitKey = "Default" end
     local defaultIconsConfig = (ns.Defaults and ns.Defaults.Units and ns.Defaults.Units[unitKey] and ns.Defaults.Units[unitKey].Icons) or {}
 
     UpdateIcon(self, self.RaidTargetIndicator, "RaidTarget", iConfig, defaultIconsConfig)
@@ -490,7 +467,6 @@ function ns.Shared(self, unit)
     self.unit = unit
 
     local C = ns.Config
-    local uConfig = C.Units.Default
 
     -- Background settings
     local bg = self:CreateTexture(nil, "BACKGROUND")
@@ -512,6 +488,8 @@ function ns.Shared(self, unit)
     Health.bg = HealthBg
 
     Health.PostUpdate = function(health, unit, cur, max)
+        if ns.TestMode then return end
+
         local isTapped = health.colorTapping and not UnitPlayerControlled(unit) and UnitIsTapDenied(unit)
         local isDisconnected = health.colorDisconnected and not UnitIsConnected(unit)
         if not isTapped and not isDisconnected then
@@ -521,50 +499,34 @@ function ns.Shared(self, unit)
         local parent = health:GetParent()
         if not parent.HpVal then return end
 
-        local uConfig = C.Units.Default
-        local name = parent:GetName()
-        if parent.unit == "pet" then uConfig = C.Units.Pet
-        elseif name and name:match("oUF_MyLayoutMainTankTarget") then uConfig = C.Units.MainTankTarget
-        elseif name and name:match("oUF_MyLayoutMainTank") then uConfig = C.Units.MainTank
-        elseif name and name:match("oUF_MyLayoutRaid") then uConfig = C.Units.Raid
-        elseif name and name:match("oUF_MyLayoutPartyTarget") then uConfig = C.Units.PartyTarget
-        elseif name and name:match("oUF_MyLayoutParty") then uConfig = C.Units.Party
-        elseif name and name:match("oUF_MyLayoutBoss") then uConfig = C.Units.Boss
-        elseif parent.unit == "player" then uConfig = C.Units.Player
-        elseif parent.unit == "target" then uConfig = C.Units.Target
-        elseif parent.unit == "targettarget" then uConfig = C.Units.TargetTarget
-        elseif parent.unit == "focus" then uConfig = C.Units.Focus
-        end
+        local uConfig = C.Units[GetUnitKey(parent)] or C.Units.Default
 
         local isDead = UnitIsDead(unit)
         local isGhost = UnitIsGhost(unit)
         local isAFK = UnitIsAFK(unit)
+        local isOffline = not UnitIsConnected(unit)
 
         if issecretvalue then
             if issecretvalue(isDead) then isDead = false end
             if issecretvalue(isGhost) then isGhost = false end
             if issecretvalue(isAFK) then isAFK = false end
+            if issecretvalue(isOffline) then isOffline = false end
         end
 
-        local shouldHideHealth = isDead or isGhost or isAFK
-
-        local tag = uConfig.HealthTag or "[perhp]%"
-        if shouldHideHealth then
-            tag = ""
-        end
-
-        if uConfig.ShowStatusText then
-            if tag ~= "" then
-                tag = tag .. " [dead][offline][my:afk]"
+        if isDead or isGhost or isAFK or isOffline then
+            parent.HpVal:SetAlpha(0)
+        elseif uConfig.HideHealthTextAtFull then
+            if not (issecretvalue and issecretvalue(cur)) and cur == 0 then
+                parent.HpVal:SetAlpha(0)
+            elseif hideFullCurve and UnitHealthPercent then
+                parent.HpVal:SetAlpha(UnitHealthPercent(unit, false, hideFullCurve))
+            elseif not (issecretvalue and (issecretvalue(cur) or issecretvalue(max))) and max and max > 0 and cur == max then
+                parent.HpVal:SetAlpha(0)
             else
-                tag = "[dead][offline][my:afk]"
+                parent.HpVal:SetAlpha(1)
             end
-        end
-
-        if parent.HpVal.__currentTag ~= tag then
-            parent:Tag(parent.HpVal, tag)
-            parent.HpVal.__currentTag = tag
-            parent.HpVal:UpdateTag()
+        else
+            parent.HpVal:SetAlpha(1)
         end
 
         parent.HpVal:Show()
@@ -584,9 +546,6 @@ function ns.Shared(self, unit)
     Power.bg = PowerBg
     
     Power.PostUpdate = function(power, unit, min, max)
-        local C = ns.Config
-        if power.bg then power.bg:SetColorTexture(unpack(C.Colors.PowerBg)) end
-
         if not UnitIsPlayer(unit) then
             local _, ptoken = UnitPowerType(unit)
             local color = oUF.colors.power[ptoken]
@@ -605,6 +564,9 @@ function ns.Shared(self, unit)
 
     local HpVal = Health:CreateFontString(nil, "OVERLAY")
     self.HpVal = HpVal
+
+    local StatusVal = Health:CreateFontString(nil, "OVERLAY")
+    self.StatusVal = StatusVal
 
     -- 5. Portrait
     local Portrait = CreateFrame("PlayerModel", nil, self)
@@ -647,13 +609,6 @@ function ns.Shared(self, unit)
         Castbar.Icon = CastbarIcon
         Castbar.Time = CastbarTime
         Castbar.timeToHold = 0.5
-        
-        Castbar.PostCastStart = function(castbar, unit)
-            local C = ns.Config
-            if castbar.bg then castbar.bg:SetColorTexture(unpack(C.Colors.CastbarBg)) end
-        end
-        Castbar.PostCastInterruptible = Castbar.PostCastStart
-        Castbar.PostCastNotInterruptible = Castbar.PostCastStart
 
         self.Castbar = Castbar
         self.CastbarRaw = Castbar
@@ -773,43 +728,25 @@ function ns.Shared(self, unit)
     AssistantIndicator:SetTexture("Interface\\GroupFrame\\UI-Group-AssistantIcon")
     self.AssistantIndicator = AssistantIndicator
 
-    -- 17. Buffs / Debuffs (oUF 14 uses Auras, older oUF uses Buffs/Debuffs)
-    local isAuraSupported = unit and not (unit:match("target") and unit ~= "target") and not (unit:match("pet") and unit ~= "pet")
+    -- 17. Buffs / Debuffs (oUF 14 creates Auras lazily in UpdateUnitFrame; older oUF uses Buffs/Debuffs)
+    if IsAuraSupported(unit) and not self.CreateAuras then
+        local Buffs = CreateFrame("Frame", nil, self)
+        Buffs.gap = true
+        Buffs.initialAnchor = "BOTTOMLEFT"
+        Buffs["growth-x"] = "RIGHT"
+        Buffs["growth-y"] = "UP"
+        Buffs.showStealableBuffs = true
+        Buffs.CustomFilter = CustomFilter
+        self.Buffs = Buffs
 
-    if isAuraSupported then
-        if self.CreateAuras then
-            self.BuffAuras = self:CreateAuras()
-            self.BuffAuras:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
-            self.BuffAuras:SetFlowLayoutGrowthDirection(1, 1)
-            self.BuffAuras:SetFlowLayoutPadding(0, 0, 0, 0)
-            self.BuffAuras:AddGroup("HELPFUL", { maxFrameCount = 20, layout = { elementSpacing = 4, lineSpacing = 4 } })
-            self.BuffAuras:Hide()
-
-            self.DebuffAuras = self:CreateAuras()
-            self.DebuffAuras:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
-            self.DebuffAuras:SetFlowLayoutGrowthDirection(1, 1)
-            self.DebuffAuras:SetFlowLayoutPadding(0, 0, 0, 0)
-            self.DebuffAuras:AddGroup("HARMFUL", { maxFrameCount = 20, layout = { elementSpacing = 4, lineSpacing = 4 } })
-            self.DebuffAuras:Hide()
-        else
-            local Buffs = CreateFrame("Frame", nil, self)
-            Buffs.gap = true
-            Buffs.initialAnchor = "BOTTOMLEFT"
-            Buffs["growth-x"] = "RIGHT"
-            Buffs["growth-y"] = "UP"
-            Buffs.showStealableBuffs = true
-            Buffs.CustomFilter = CustomFilter
-            self.Buffs = Buffs
-
-            local Debuffs = CreateFrame("Frame", nil, self)
-            Debuffs.gap = true
-            Debuffs.initialAnchor = "BOTTOMLEFT"
-            Debuffs["growth-x"] = "RIGHT"
-            Debuffs["growth-y"] = "UP"
-            Debuffs.showDebuffType = true
-            Debuffs.CustomFilter = CustomFilter
-            self.Debuffs = Debuffs
-        end
+        local Debuffs = CreateFrame("Frame", nil, self)
+        Debuffs.gap = true
+        Debuffs.initialAnchor = "BOTTOMLEFT"
+        Debuffs["growth-x"] = "RIGHT"
+        Debuffs["growth-y"] = "UP"
+        Debuffs.showDebuffType = true
+        Debuffs.CustomFilter = CustomFilter
+        self.Debuffs = Debuffs
     end
 
     -- 18. Range

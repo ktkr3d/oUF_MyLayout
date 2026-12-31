@@ -194,7 +194,7 @@ function ns.UpdateFrames()
 
                         header:ClearAllPoints()
                         local offsetX
-                        if maxGroup >= 6 then
+                        if maxGroup > C.Units.Raid.AutoFitGroupNum then
                             -- Re-pack: group i occupies column colIndex
                             offsetX = colIndex * (effectiveWidth + spacing)
                             colIndex = colIndex + 1
@@ -283,17 +283,12 @@ end
 -- ------------------------------------------------------------------------
 -- Monitor Raid State for Portrait Override
 -- ------------------------------------------------------------------------
-local wasInRaid = IsInRaid()
 local RosterMonitor = CreateFrame("Frame")
 RosterMonitor:RegisterEvent("GROUP_ROSTER_UPDATE")
 RosterMonitor:RegisterEvent("PLAYER_ENTERING_WORLD")
 RosterMonitor:RegisterEvent("PLAYER_REGEN_ENABLED")
-RosterMonitor:SetScript("OnEvent", function(self, event)
-    local isInRaid = IsInRaid()
-    if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" or isInRaid ~= wasInRaid then
-        wasInRaid = isInRaid
-        ns.UpdateFrames()
-    end
+RosterMonitor:SetScript("OnEvent", function()
+    ns.UpdateFrames()
 end)
 
 -- ------------------------------------------------------------------------

@@ -164,7 +164,7 @@ local function CreateUnitGroup(key, name, order, hasCastbar, hasNameTag, xIndex,
                     values = function() return GetLSMList("statusbar") end,
                     get = function() return config.HealthBarTexture or ns.Config.Media.HealthBar end,
                     set = function(_, val) config.HealthBarTexture = val; ns.UpdateFrames() end,
-                    order = 2,
+                    order = 2.5,
                 },
                 text = {
                     type = "group", name = "Font Settings", inline = true, order = 3,
@@ -504,6 +504,7 @@ local function CreateUnitGroup(key, name, order, hasCastbar, hasNameTag, xIndex,
             name = "Auto Fit Groups",
             desc = "Automatically fit the raid frame width based on the number of groups",
             type = "select",
+            order = 9,
             values = {
                 [4] = "4",
                 [5] = "5",
@@ -516,26 +517,25 @@ local function CreateUnitGroup(key, name, order, hasCastbar, hasNameTag, xIndex,
             end,
             set = function(_, val)
                 ns.Config.Units.Raid.AutoFitGroupNum = val
+                ns.UpdateFrames()
             end,
         }
     end
 
-    if key ~= "Pet" and key ~= "Raid" then
-        args.health.args.hideAtFull = {
-            type = "toggle",
-            name = "Hide Full/Empty",
-            order = 4,
-            get = function() return config.HideHealthTextAtFull end,
-            set = function(_, val) config.HideHealthTextAtFull = val; ns.UpdateFrames() end,
-        }
-        args.health.args.showStatus = {
-            type = "toggle",
-            name = "Show Status Text",
-            order = 5,
-            get = function() return config.ShowStatusText end,
-            set = function(_, val) config.ShowStatusText = val; ns.UpdateFrames() end,
-        }
-    end
+    args.health.args.hideAtFull = {
+        type = "toggle",
+        name = "Hide Full/Empty",
+        order = 4,
+        get = function() return config.HideHealthTextAtFull end,
+        set = function(_, val) config.HideHealthTextAtFull = val; ns.UpdateFrames() end,
+    }
+    args.health.args.showStatus = {
+        type = "toggle",
+        name = "Show Status Text",
+        order = 5,
+        get = function() return config.ShowStatusText end,
+        set = function(_, val) config.ShowStatusText = val; ns.UpdateFrames() end,
+    }
 
     return {
         type = "group",
@@ -563,23 +563,11 @@ ns.SetupOptions = function()
                         name = "Settings",
                         order = 1,
                         args = {
-                            testModeButton = {
-                                type = "execute",
-                                name = function()
-                                    return ns.TestMode and "Disable Test Mode" or "Enable Test Mode"
-                                end,
-                                desc = "Toggle test mode on/off to preview unit frames with sample data",
-                                order = 0,
-                                width = "full",
-                                func = function()
-                                    ns.ToggleTestMode()
-                                end,
-                            },
                             testMode = {
                                 type = "toggle",
                                 name = "Test Mode",
                                 desc = "Toggle test mode to preview unit frames with sample data",
-                                order = 0.5,
+                                order = 0,
                                 width = "full",
                                 get = function() return ns.TestMode end,
                                 set = function(_, val) ns.ToggleTestMode(val) end,
